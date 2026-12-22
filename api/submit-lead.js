@@ -145,15 +145,21 @@ module.exports = async function handler(req, res) {
       500
     );
 
+    const bypassSecret = clean(process.env.JOBFLOW_VERCEL_BYPASS_SECRET, 200);
+
     let crmSaved = false;
     if (endpoint && token) {
       try {
+        const intakeHeaders = {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token,
+        };
+        if (bypassSecret) {
+          intakeHeaders['x-vercel-protection-bypass'] = bypassSecret;
+        }
         const result = await fetch(endpoint, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: 'Bearer ' + token,
-          },
+          headers: intakeHeaders,
           body: JSON.stringify(leadPayload),
           signal: AbortSignal.timeout(4500),
         });
