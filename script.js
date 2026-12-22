@@ -188,8 +188,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Step 5 Final Form Submission (Direct 1-Click Submission with Email Notification)
   const quizFinalForm = document.getElementById('quizFinalForm');
+  let dmPendingLead = null;
+  let dmSendingLead = false;
   if (quizFinalForm) {
-    quizFinalForm.addEventListener('submit', (e) => {
+    quizFinalForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       
       userAnswers.name = document.getElementById('quizName').value;
@@ -197,20 +199,29 @@ document.addEventListener('DOMContentLoaded', () => {
       userAnswers.email = document.getElementById('quizEmail').value;
       userAnswers.zip = document.getElementById('quizZip').value;
 
-      console.log('DM Home Improvement Kitchen Lead Submitted:', userAnswers);
-      localStorage.setItem('dm_kitchen_quiz_submitted', 'true');
+      if (dmSendingLead) return;
+      const payload = { ...userAnswers };
+        const params = new URLSearchParams(location.search);
+        payload.attribution = Object.fromEntries(['utm_source','utm_medium','utm_campaign','utm_content','utm_term','gclid','fbclid'].map(k => [k, params.get(k)]).filter(([,v]) => v));
+        const signature = JSON.stringify(payload);
+        if (dmPendingLead?.signature !== signature) dmPendingLead = { signature, id: crypto.randomUUID() };
+        dmSendingLead = true;
+        const submitButton = quizFinalForm.querySelector('[type="submit"]');
+        if (submitButton) submitButton.disabled = true;
+        try {
+          const response = await fetch('/api/submit-lead', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, submissionId: dmPendingLead.id }) });
+          const result = await response.json();
+          if (!response.ok || !result.success) throw new Error('Submission not confirmed');
+          dmPendingLead = null;
+        } catch {
+          alert('We could not confirm your inquiry. Please try again.');
+          return;
+        } finally {
+          dmSendingLead = false;
+          if (submitButton) submitButton.disabled = false;
+        }
 
-      // Trigger instant email notification to planning@dmhomeimprovementllc.com via Resend API
-      fetch('/api/submit-lead', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...userAnswers,
-          pageType: 'Kitchen'
-        })
-      }).then(res => res.json())
-        .then(data => console.log('Lead notification sent:', data))
-        .catch(err => console.error('Error sending lead email:', err));
+      localStorage.setItem('dm_kitchen_quiz_submitted', 'true');
 
       // Update name on success screen
       const quizSuccessName = document.getElementById('quizSuccessName');
